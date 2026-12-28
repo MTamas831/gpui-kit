@@ -1,0 +1,126 @@
+name: Windows dependency checks
+
+on:
+  push:
+    branches: [ci/verify-dependency-swaps]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-dependency-swaps-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  colors:
+    name: GPUI Kit color macros
+    runs-on: windows-2025
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: checks
+          sparse-checkout: .ci-probe
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: b694babcdbf44f5d8b81a86180398911a975a4b5
+          path: kit
+      - name: Set up Rust
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+      - name: Test the default backend
+        working-directory: kit
+        run: |
+          cargo test --locked -p gpui-component --lib theme::color:: | tee "$RUNNER_TEMP/colors.log"
+          grep -F 'test theme::color::tests::test_default_colors ... ok' "$RUNNER_TEMP/colors.log"
+      - name: Compare 242 named colors and 22 fallback values
+        working-directory: kit
+        run: |
+          python ../checks/.ci-probe/colors.py .
+          cargo test --locked -p gpui-component --test verify_color_macros
+      - name: Test GPUI Fast
+        working-directory: kit
+        run: |
+          cargo test --locked -p gpui-component --no-default-features --features gpui-fast --lib theme::color:: | tee "$RUNNER_TEMP/fast.log"
+          grep -F 'test theme::color::tests::test_default_colors ... ok' "$RUNNER_TEMP/fast.log"
+          cargo test --locked -p gpui-component --no-default-features --features gpui-fast --test verify_color_macros
+
+  argus:
+    name: Argus build and tests
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: MTamas831/Argus
+          ref: 5b9b4f81fbfb1f67f9883d87a773f41cbd3b9421
+      - name: Install the pinned toolchain
+        run: |
+          toolchain="$(tr -d '\r\n' < .rust-version)-x86_64-pc-windows-msvc"
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustup default "$toolchain"
+          rustc --version
+      - name: Build the Windows executable
+        run: cargo build --locked -p argus --bin argus
+      - name: Test the Windows host
+        run: cargo test --locked -p argus --lib --no-fail-fast
+
+  fonts:
+    name: SVG, dependency trees and notices
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: checks
+          sparse-checkout: .ci-probe
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: MTamas831/Argus
+          ref: 5b9b4f81fbfb1f67f9883d87a773f41cbd3b9421
+          path: argus
+      - name: Install the pinned toolchain
+        run: |
+          toolchain="$(tr -d '\r\n' < argus/.rust-version)-x86_64-pc-windows-msvc"
+          rustup toolchain install "$toolchain" --profile minimal --no-self-update
+          rustup default "$toolchain"
+      - name: Check Windows x64 and ARM64 dependencies
+        working-directory: argus
+        run: |
+          cargo fetch --locked --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
+          for arch in x86_64 aarch64; do
+            echo "Checking $arch"
+            cargo tree --locked -p argus --target "$arch-pc-windows-msvc" -e normal,build --prefix none --format '{p}' > graph.txt
+            grep -E '^skrifa v0\.44\.0' graph.txt
+            if grep -E '^ttf-parser v' graph.txt; then exit 1; fi
+            grep -E '^paste v' graph.txt | sort -u || true
+          done
+      - name: Test glyph selection and compare SVG pixels
+        if: ${{ !cancelled() }}
+        run: python checks/.ci-probe/run.py argus
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: ${{ !cancelled() }}
+        with:
+          node-version-file: argus/.node-version
+          package-manager-cache: false
+      - name: Check third-party notices
+        if: ${{ !cancelled() }}
+        working-directory: argus
+        run: node scripts/notices.mjs --check
