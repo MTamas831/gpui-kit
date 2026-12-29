@@ -1,4 +1,4 @@
-name: Three focused Windows checks
+name: LineChart headless release comparison
 on:
   push:
     branches: [ci/verify-three-fixes]
@@ -13,26 +13,6 @@ defaults:
   run:
     shell: bash
 jobs:
-  buttons:
-    runs-on: windows-2025
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          repository: zed-industries/gpui
-          ref: 45bdc81d23bcf18bde4ad74aa8cbccc007b43765
-      - shell: python
-        run: |
-          from pathlib import Path
-          p=Path('crates/gpui_platform_windows/src/window/events.rs')
-          s=p.read_text(encoding="utf-8")
-          for old,new in [["        let is_button = drag_area.is_some_and(|hit| CaptionButton::from_hit(hit as u32).is_some());\n        match edge {\n            Some(HTTOP | HTTOPLEFT | HTTOPRIGHT) => edge.map(|hit| hit as _),\n            Some(HTLEFT | HTRIGHT) if !is_button => edge.map(|hit| hit as _),\n            _ => drag_area,\n        }","        caption_hit(drag_area, edge)"],["#[cfg(test)]\nmod tests {\n    use super::{hidden_titlebar_getobject_result, read_sized, utf16_from_bytes};\n    use windows::Win32::{\n        Foundation::{E_NOINTERFACE, LPARAM},\n        UI::{\n            Input::Ime::{IMM_ERROR_GENERAL, IMM_ERROR_NODATA},\n            WindowsAndMessaging::{OBJID_CLIENT, OBJID_TITLEBAR},\n        },\n    };\n\n","fn caption_hit(area: Option<isize>, edge: Option<u32>) -> Option<isize> {\n    // Keep the entire button clickable where the resize band overlaps it.\n    if area.is_some_and(|hit| CaptionButton::from_hit(hit as u32).is_some()) {\n        return area;\n    }\n    match edge {\n        Some(hit @ (HTTOP | HTTOPLEFT | HTTOPRIGHT | HTLEFT | HTRIGHT)) => Some(hit as isize),\n        _ => area,\n    }\n}\n\n#[cfg(test)]\nmod tests {\n    use super::{caption_hit, hidden_titlebar_getobject_result, read_sized, utf16_from_bytes};\n    use windows::Win32::{\n        Foundation::{E_NOINTERFACE, LPARAM},\n        UI::{\n            Input::Ime::{IMM_ERROR_GENERAL, IMM_ERROR_NODATA},\n            WindowsAndMessaging::{\n                HTCAPTION, HTCLIENT, HTCLOSE, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP,\n                HTTOPLEFT, HTTOPRIGHT, OBJID_CLIENT, OBJID_TITLEBAR,\n            },\n        },\n    };\n\n    #[test]\n    fn caption_buttons_take_priority_over_resize_edges() {\n        for edge in [HTTOPLEFT, HTTOP, HTTOPRIGHT, HTLEFT, HTRIGHT] {\n            for button in [HTCLOSE, HTMAXBUTTON, HTMINBUTTON] {\n                let hit = Some(button as isize);\n                assert_eq!(caption_hit(hit, Some(edge)), hit);\n            }\n            assert_eq!(caption_hit(None, Some(edge)), Some(edge as isize));\n            assert_eq!(\n                caption_hit(Some(HTCAPTION as isize), Some(edge)),\n                Some(edge as isize)\n            );\n        }\n        let drag = Some(HTCAPTION as isize);\n        assert_eq!(caption_hit(drag, None), drag);\n        assert_eq!(caption_hit(drag, Some(HTCLIENT)), drag);\n    }\n\n"]]:
-              assert s.count(old)==1
-              s=s.replace(old,new)
-          p.write_text(s,encoding="utf-8")
-          Path('release_notes/fixed/windows-caption-buttons.md').write_text("gpui_platform_windows: Keep the top of custom title bar buttons clickable where\nthey overlap the window resize border.\n")
-      - run: 'cargo test -p gpui_platform_windows --lib caption_buttons_take_priority_over_resize_edges'
   charts:
     runs-on: windows-2025
     timeout-minutes: 45
@@ -40,44 +20,58 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 6
-      - run: 'cargo test --locked -p gpui-component --lib chart::line_chart::'
-      - name: Compare scale construction and hover with two baseline samples
+          fetch-depth: 10
+      - shell: python
         run: |
-          for ref in 624128a2f051ba43c87a2c82c9b4c61e78c44244 be87f992bc84f1971973a5215fb385da9c6e4a1c 7b1e3b3bccc793389593a11ce772d15351c231ba; do
-            echo "Testing $ref"
-            git restore --source="$ref" -- crates/component/src/chart/line_chart.rs crates/component/src/chart/mod.rs
-            cat >> crates/component/src/chart/line_chart.rs <<'RUST'
-            #[cfg(test)]
-            mod scale_benchmark {
-                use super::*;
-                use std::{hint::black_box, time::Instant};
-            
-                #[gpui::test]
-                fn scale_baseline(cx: &mut gpui::TestAppContext) {
-                    cx.update(crate::init);
-                    cx.add_empty_window().update(|window, cx| {
-                        let b = Bounds::new(point(px(0.),px(0.)), gpui::size(px(840.),px(360.)));
-                        for pinned in [false,true] {
-                            let mut chart = LineChart::new((0..5000).map(|i| (SharedString::from((i/2).to_string()),i as f64)))
-                                .x(|d| d.0.clone()).y(|d| d.1).y(|d| d.1+1.).y(|d| d.1+2.);
-                            if pinned { chart=chart.y_domain(0.,5100.); }
-                            for trial in 0..2 {
-                                let mut times=Vec::new();
-                                for i in 0..55 {
-                                    let start=Instant::now();
-                                    black_box(chart.prepaint(b, window, cx));
-                                    black_box(chart.tooltip_state(point(px(300.), px(50.)), b, cx));
-                                    black_box(chart.scales(b));
-                                    if i>=5 { times.push(start.elapsed().as_nanos()); }
-                                }
-                                times.sort();
-                                println!("scale-only pinned={pinned} trial={trial} median_ns={}", times[25]);
-                            }
-                        }
-                    });
-                }
-            }
-            RUST
-            cargo test --locked -p gpui-component --lib scale_baseline -- --nocapture
-          done
+          from pathlib import Path
+          import subprocess
+          root=Path('crates/component')
+          charts=root/'src/chart'
+          for module,sha in [('base_line','624128a2f051ba43c87a2c82c9b4c61e78c44244'),('y_line','be87f992bc84f1971973a5215fb385da9c6e4a1c')]:
+              data=subprocess.check_output(['git','show',sha+':crates/component/src/chart/line_chart.rs'])
+              (charts/(module+'.rs')).write_bytes(data)
+              with (charts/'mod.rs').open('a',encoding='utf8') as out:
+                  out.write('\npub mod '+module+';\n')
+          bench=(root/'tests/candlestick_bench.rs').read_text(encoding='utf8')
+          bench=bench.replace('i / 336','i / 672').replace('CandlestickChart;', '{LineChart,base_line,y_line};').replace('1000.;','840.;').replace('500.;','360.;').replace('i / 28 % 12','i / 56 % 12').replace('i % 28 + 1','i / 2 % 28 + 1')
+          bench=bench.replace('struct ChartView {','struct ChartView { variant: usize, pinned: bool, sparse: bool,')
+          start=bench.index('        let tick_margin')
+          end=bench.index('\n    }',start)
+          bench=bench[:start]+'''        macro_rules! chart {
+                      ($kind:path) => {{
+                          let mut plot = $kind(self.candles.clone())
+                              .appear(false)
+                              .x(|c: &Candle| c.date.clone())
+                              .y(|c| c.open)
+                              .y(|c| c.high)
+                              .y(|c| c.low)
+                              .y_axis(true)
+                              .tooltip_title(|c| {
+                                  TOOLTIPS.fetch_add(1, Ordering::Relaxed);
+                                  c.date.clone()
+                              });
+                          if self.pinned { plot=plot.y_domain(0.,120.); }
+                          if self.sparse { plot=plot.x_tick_count(8); }
+                          plot.into_any_element()
+                      }}
+                  }
+                  match self.variant {
+                      0 | 1 => chart!(base_line::LineChart::new),
+                      2 => chart!(y_line::LineChart::new),
+                      _ => chart!(LineChart::new),
+                  }'''+bench[end:]
+          bench=bench.replace('len: usize, scenario: Scenario)', 'len: usize, scenario: Scenario, variant: usize, pinned: bool, sparse: bool)').replace('candles: candles(len),','candles: candles(len), variant, pinned, sparse,').replace('frame * 7 % 960','frame * 7 % 760').replace('let x = 20.', 'let x = 60.').replace('const FRAMES: usize = 300;', 'const FRAMES: usize = 48;')
+          bench=bench[:bench.index('    for len in [1_000')] + '''    for pinned in [false,true] {
+                  for sparse in [true,false] {
+                      for order in [[0,1,2,3], [3,2,1,0], [1,3,0,2], [2,0,3,1]] {
+                          for variant in order {
+                              print!("BENCH {pinned} {sparse} {variant} ");
+                              bench_chart(cx,5000,Scenario::Hover,variant,pinned,sparse);
+                          }
+                      }
+                  }
+              }
+          }
+          '''
+          (root/'tests/line_frame.rs').write_text(bench,encoding='utf8')
+      - run: cargo test --locked --release -p gpui-component --test line_frame -- --ignored --nocapture --test-threads=1
