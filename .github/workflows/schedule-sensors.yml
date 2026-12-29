@@ -1,0 +1,42 @@
+name: Argus schedule-sensors
+on:
+  push:
+    branches: [ci/argus-schedule-sensors]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  ARGUS_LOCALE: en-US
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: c42ed03aff32f32600d5e13d2eee5ce824d94491
+          persist-credentials: false
+          path: case1081
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: 862d220be98a6d5e58ea0820dd3245501b9e489c
+          persist-credentials: false
+          path: case1097
+      - name: Validate isolated changes
+        run: |
+          export CARGO_TARGET_DIR="$(cygpath -m "$RUNNER_TEMP")/argus-target"
+          cd case1081
+          cargo test --locked -p argus-core --lib repeated_program_descriptions_show_the_task_names
+          cargo test --locked -p argus-app --lib startup_
+          cd ../case1097
+          cargo test --locked -p argus-view-logic --lib monitor_projection::
+          cd ../case1081
+          rustfmt --edition 2024 --config skip_children=true --check crates/argus-core/src/startup/scheduled.rs crates/argus-app/src/automation/answers{,_tests}.rs ../case1097/crates/argus-view-logic/src/monitor_projection.rs
