@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
           repository: MTamas831/Argus
           ref: 54bdf4a42fbfd505300323aa0464083d0bc021bb
-      - run: cargo test --locked -p argus-core --lib leaks:: -- --nocapture
+      - run: 'cargo test --locked -p argus-core --lib leaks:: -- --nocapture'
   buttons:
     runs-on: windows-2025
     timeout-minutes: 35
@@ -42,7 +42,7 @@ jobs:
               s=s.replace(old,new)
           p.write_text(s)
           Path('release_notes/fixed/windows-caption-buttons.md').write_text("gpui_platform_windows: Keep the top of custom title bar buttons clickable where\nthey overlap the window resize border.\n")
-      - run: cargo test -p gpui_platform_windows --lib caption_buttons_take_priority_over_resize_edges
+      - run: 'cargo test -p gpui_platform_windows --lib caption_buttons_take_priority_over_resize_edges'
   charts:
     runs-on: windows-2025
     timeout-minutes: 45
@@ -50,11 +50,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 3
-      - run: cargo test --locked -p gpui-component --lib chart::line_chart::
+          fetch-depth: 4
+      - run: 'cargo test --locked -p gpui-component --lib chart::line_chart::'
       - name: Compare scale construction and hover with two baseline samples
         run: |
-          for ref in HEAD~2 HEAD~1 HEAD; do
+          for ref in HEAD~3 HEAD~2 HEAD~1; do
             echo "Testing $ref"
             git restore --source="$ref" -- crates/component/src/chart/line_chart.rs crates/component/src/chart/mod.rs
             cat >> crates/component/src/chart/line_chart.rs <<'RUST'
