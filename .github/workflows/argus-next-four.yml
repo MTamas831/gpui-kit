@@ -1,0 +1,60 @@
+name: Argus next four fixes
+on:
+  push:
+    branches: [ci/argus-next-four]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  ARGUS_LOCALE: en-US
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: f0eb67ec65f87bc52876c73892aabbee1bc26981
+          persist-credentials: false
+          path: case1122
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: 890623e7273220d0da404464ca1faf78412620b0
+          persist-credentials: false
+          path: case1110
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: 80903ffe108472be5f08d46b2855d0420659a395
+          persist-credentials: false
+          path: case1148
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: d1abfacc8b6e60ab72c5d53fa6319c1d9e50508c
+          persist-credentials: false
+          path: case931
+      - name: Validate isolated changes together
+        run: |
+          cd case1122
+          cp ../case1110/src-gpui/src/frontend/tray/adjust.rs src-gpui/src/frontend/tray/adjust.rs
+          cp ../case1110/src-gpui/src/tray_anchor.rs src-gpui/src/tray_anchor.rs
+          cp ../case1148/crates/argus-view-logic/src/taskbar_layout.rs crates/argus-view-logic/src/taskbar_layout.rs
+          cp ../case1148/docs/guide/resident-mode.md docs/guide/resident-mode.md
+          cp ../case931/crates/argus-view-logic/src/history_series.rs crates/argus-view-logic/src/history_series.rs
+          cp ../case931/src-gpui/src/frontend/pages/history/readings.rs src-gpui/src/frontend/pages/history/readings.rs
+          cp ../case931/src-gpui/src/frontend/pages/history/axes.rs src-gpui/src/frontend/pages/history/axes.rs
+          cp ../case931/src-gpui/src/frontend/pages/history/lanes/curves.rs src-gpui/src/frontend/pages/history/lanes/curves.rs
+          cp ../case931/docs/guide/history.md docs/guide/history.md
+          rustfmt --edition 2024 --config skip_children=true --check src-gpui/src/frontend/pages/performance/disk_details.rs src-gpui/src/frontend/tray/adjust.rs src-gpui/src/tray_anchor.rs crates/argus-view-logic/src/taskbar_layout.rs crates/argus-view-logic/src/history_series.rs src-gpui/src/frontend/pages/history/readings.rs src-gpui/src/frontend/pages/history/axes.rs src-gpui/src/frontend/pages/history/lanes/curves.rs || fmt_failed=1
+          cargo test --locked -p argus-view-logic --lib -- taskbar_layout:: history_series::
+          cargo test --locked -p argus --lib -- tray_anchor:: frontend::pages::history::
+          test -z "$fmt_failed"
