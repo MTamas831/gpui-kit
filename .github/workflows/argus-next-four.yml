@@ -65,8 +65,10 @@ jobs:
       - name: Test view logic
         if: matrix.suite == 'logic'
         working-directory: case1122
-        run: cargo test --locked -p argus-view-logic --lib -- taskbar_layout:: history_series::
+        run: |
+          cargo test --locked -p argus-view-logic --lib -- taskbar_layout:: history_series::
       - name: Test native UI and anchor logic
         if: matrix.suite == 'native'
         working-directory: case1122
-        run: cargo test --locked -p argus --lib -- tray_anchor:: frontend::pages::history::
+        run: |
+          cargo test --locked -p argus --lib -- tray_anchor:: frontend::pages::history::
