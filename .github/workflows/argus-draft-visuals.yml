@@ -1,0 +1,72 @@
+name: Argus draft UI evidence
+on:
+  push:
+    branches: [ci/argus-draft-visuals]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  ARGUS_LOCALE: zh-CN
+jobs:
+  visual:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1141
+            sha: 862d220be98a6d5e58ea0820dd3245501b9e489c
+          - pr: 1142
+            sha: c0dc7f3d0b0d35272d20d980e4c443987d157257
+          - pr: 1143
+            sha: 32362c3d7a7fe7364cc19c8b3bacc26c5595e839
+    defaults:
+      run:
+        shell: bash
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: source/.node-version
+      - name: Build exact draft and isolated window probe
+        run: |
+          cargo build --locked -p argus --bin argus
+          cargo build --locked -p argus-window-probe --features capture
+      - name: Capture GPU sleep and resume
+        if: matrix.pr == 1141
+        run: |
+          cat > gpu-sleep-monitor.json <<'STEPS'
+          {"about":"Isolated simulated GPU sleep and wake on desktop and taskbar monitors, including their sensor text.","window":[1000,760],"steps":[{"control":{"page":"components","desktopMonitor":{"enabled":true,"metrics":["gpu","gpuTemperature","gpuClock","gpuPower"]},"taskbarMonitor":{"enabled":true,"place":"tray","metrics":["gpu","gpuTemperature","gpuClock","gpuPower"]}},"wait":1800},{"inspect":"layout","label":"awake","expect":{"monitors.desktop.visible":true}},{"captureWindow":{"name":"desktop-awake","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-awake","class":"ArgusTestTaskbar"}},{"control":{"sample":{"at":-1000,"set":{"/hardware/gpus/0/lowPower":true,"/hardware/gpus/0/util":0,"/hardware/gpus/0/engines":[0,0,0,0,0,0],"/hardware/gpus/0/temperature":null,"/hardware/gpus/0/boardPower":null,"/hardware/gpus/0/clockMhz":null}}},"wait":400},{"control":{"sample":{"at":0,"set":{}}},"wait":1300},{"inspect":"layout","label":"asleep"},{"captureWindow":{"name":"desktop-asleep","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-asleep","class":"ArgusTestTaskbar"}},{"control":{"sample":{"at":-1000,"set":{"/hardware/gpus/0/lowPower":false,"/hardware/gpus/0/util":24,"/hardware/gpus/0/temperature":52,"/hardware/gpus/0/boardPower":26,"/hardware/gpus/0/clockMhz":1972}}},"wait":400},{"control":{"sample":{"at":0,"set":{}}},"wait":1300},{"inspect":"layout","label":"resumed"},{"captureWindow":{"name":"desktop-resumed","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-resumed","class":"ArgusTestTaskbar"}},{"control":{"desktopMonitor":{"enabled":false},"taskbarMonitor":{"enabled":false}}}]}
+          STEPS
+          node scripts/ui-shots.mjs gpu-sleep-monitor gpu-sleep-monitor.json --probe target/debug/argus-window-probe.exe
+      - name: Capture crowded centered tray
+        if: matrix.pr == 1142
+        run: |
+          cat > crowded-tray.json <<'STEPS'
+          {"about":"Isolated centered stand-in taskbar. Sweep narrow tray gaps and restore its normal length.","window":[1000,720],"steps":[{"control":{"page":"components","taskbarLength":900,"taskbarMonitor":{"enabled":true,"place":"tray","style":"labels","metrics":["cpu"]}},"wait":1600},{"inspect":"layout","label":"wide","expect":{"monitors.taskbarReach.side":"tray"}},{"captureWindow":{"name":"wide","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":420},"wait":1000},{"inspect":"layout","label":"length-420"},{"captureWindow":{"name":"length-420","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":400},"wait":1000},{"inspect":"layout","label":"length-400"},{"captureWindow":{"name":"length-400","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":380},"wait":1000},{"inspect":"layout","label":"length-380"},{"captureWindow":{"name":"length-380","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":360},"wait":1000},{"inspect":"layout","label":"length-360"},{"captureWindow":{"name":"length-360","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":340},"wait":1000},{"inspect":"layout","label":"length-340"},{"captureWindow":{"name":"length-340","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":320},"wait":1000},{"inspect":"layout","label":"length-320"},{"captureWindow":{"name":"length-320","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":305},"wait":1000},{"inspect":"layout","label":"length-305"},{"captureWindow":{"name":"length-305","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":900},"wait":1000},{"inspect":"layout","label":"restored","expect":{"monitors.taskbarReach.side":"tray"}},{"captureWindow":{"name":"restored","class":"ArgusTestTaskbar"}},{"control":{"taskbarMonitor":{"enabled":false}}}]}
+          STEPS
+          node scripts/ui-shots.mjs crowded-tray crowded-tray.json --probe target/debug/argus-window-probe.exe
+      - name: Capture chart overlay resize and visibility
+        if: matrix.pr == 1143
+        run: |
+          node scripts/ui-shots.mjs vitals-resize tools/window-probe/steps/vitals-resize.json --probe target/debug/argus-window-probe.exe
+          node scripts/ui-shots.mjs vitals-visibility tools/window-probe/steps/vitals-visibility.json --probe target/debug/argus-window-probe.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: argus-draft-${{ matrix.pr }}-visual
+          path: |
+            source/target/native-validation/**/*.png
+            source/target/native-validation/**/results.json
+            source/target/native-validation/**/findings.json
+          if-no-files-found: warn
+          retention-days: 30
