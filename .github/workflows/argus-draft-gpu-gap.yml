@@ -1,0 +1,54 @@
+name: Argus GPU draft gap verification
+on:
+  push:
+    branches: [ci/argus-draft-gpu-gap]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  ARGUS_LOCALE: en-US
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: bcc756f9a43bddb246389aec0df8bcc1f7b31ac3
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: source/.node-version
+      - name: Check formatting and sleep versus sensor-gap logic
+        run: |
+          rustfmt --edition 2024 --config skip_children=true --check crates/argus-view-logic/src/monitor_projection.rs src-gpui/src/frontend/sensor_hint.rs src-gpui/src/frontend/monitors.rs crates/argus-view-logic/src/reading_card.rs
+          cargo test --locked -p argus-view-logic --lib -- monitor_projection:: reading_card::
+      - name: Compile native app and fixture probe
+        run: |
+          cargo build --locked -p argus --bin argus
+          cargo build --locked -p argus-window-probe --features capture
+      - name: Capture actual simulated monitor UI
+        run: |
+          cat > gpu-sleep-monitor.json <<'STEPS'
+          {"about":"Isolated simulated GPU sleep and wake on desktop and taskbar monitors, including their sensor text.","window":[1000,760],"steps":[{"control":{"page":"components","desktopMonitor":{"enabled":true,"metrics":["gpu","gpuTemperature","gpuClock","gpuPower"]},"taskbarMonitor":{"enabled":true,"place":"tray","metrics":["gpu","gpuTemperature","gpuClock","gpuPower"]}},"wait":1800},{"inspect":"layout","label":"awake","expect":{"monitors.desktop.visible":true}},{"captureWindow":{"name":"desktop-awake","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-awake","class":"ArgusTestTaskbar"}},{"control":{"sample":{"at":-1000,"set":{"/hardware/gpus/0/lowPower":true,"/hardware/gpus/0/util":0,"/hardware/gpus/0/engines":[0,0,0,0,0,0],"/hardware/gpus/0/temperature":null,"/hardware/gpus/0/boardPower":null,"/hardware/gpus/0/clockMhz":null}}},"wait":400},{"control":{"sample":{"at":0,"set":{}}},"wait":1300},{"inspect":"layout","label":"asleep"},{"captureWindow":{"name":"desktop-asleep","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-asleep","class":"ArgusTestTaskbar"}},{"control":{"sample":{"at":-1000,"set":{"/hardware/gpus/0/lowPower":false,"/hardware/gpus/0/util":24,"/hardware/gpus/0/temperature":52,"/hardware/gpus/0/boardPower":26,"/hardware/gpus/0/clockMhz":1972}}},"wait":400},{"control":{"sample":{"at":0,"set":{}}},"wait":1300},{"inspect":"layout","label":"resumed"},{"captureWindow":{"name":"desktop-resumed","class":"Zed::Window","title":"桌面监控"}},{"captureWindow":{"name":"taskbar-resumed","class":"ArgusTestTaskbar"}},{"control":{"desktopMonitor":{"enabled":false},"taskbarMonitor":{"enabled":false}}}]}
+          STEPS
+          node scripts/ui-shots.mjs gpu-sleep-monitor gpu-sleep-monitor.json --probe target/debug/argus-window-probe.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: argus-draft-1141-corrected-visual
+          path: |
+            source/target/native-validation/**/*.png
+            source/target/native-validation/**/results.json
+            source/target/native-validation/**/findings.json
+          if-no-files-found: warn
+          retention-days: 30
