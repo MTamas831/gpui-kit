@@ -14,6 +14,10 @@ jobs:
   verify:
     runs-on: windows-2025
     timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [logic, native]
     defaults:
       run:
         shell: bash
@@ -21,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MTamas831/Argus
-          ref: f0eb67ec65f87bc52876c73892aabbee1bc26981
+          ref: 2c5a49cd775ef559902513d15c70793f212f10a1
           persist-credentials: false
           path: case1122
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -33,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: MTamas831/Argus
-          ref: 80903ffe108472be5f08d46b2855d0420659a395
+          ref: 6611d2322824d8021fade3dddc5f016b1ebb63ab
           persist-credentials: false
           path: case1148
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -42,7 +46,7 @@ jobs:
           ref: d1abfacc8b6e60ab72c5d53fa6319c1d9e50508c
           persist-credentials: false
           path: case931
-      - name: Validate isolated changes together
+      - name: Assemble isolated changes
         run: |
           cd case1122
           cp ../case1110/src-gpui/src/frontend/tray/adjust.rs src-gpui/src/frontend/tray/adjust.rs
@@ -54,7 +58,15 @@ jobs:
           cp ../case931/src-gpui/src/frontend/pages/history/axes.rs src-gpui/src/frontend/pages/history/axes.rs
           cp ../case931/src-gpui/src/frontend/pages/history/lanes/curves.rs src-gpui/src/frontend/pages/history/lanes/curves.rs
           cp ../case931/docs/guide/history.md docs/guide/history.md
-          rustfmt --edition 2024 --config skip_children=true --check src-gpui/src/frontend/pages/performance/disk_details.rs src-gpui/src/frontend/tray/adjust.rs src-gpui/src/tray_anchor.rs crates/argus-view-logic/src/taskbar_layout.rs crates/argus-view-logic/src/history_series.rs src-gpui/src/frontend/pages/history/readings.rs src-gpui/src/frontend/pages/history/axes.rs src-gpui/src/frontend/pages/history/lanes/curves.rs || fmt_failed=1
-          cargo test --locked -p argus-view-logic --lib -- taskbar_layout:: history_series::
-          cargo test --locked -p argus --lib -- tray_anchor:: frontend::pages::history::
-          test -z "$fmt_failed"
+      - name: Check formatting
+        if: matrix.suite == 'logic'
+        working-directory: case1122
+        run: rustfmt --edition 2024 --config skip_children=true --check src-gpui/src/frontend/pages/performance/disk_details.rs src-gpui/src/frontend/tray/adjust.rs src-gpui/src/tray_anchor.rs crates/argus-view-logic/src/taskbar_layout.rs crates/argus-view-logic/src/history_series.rs src-gpui/src/frontend/pages/history/readings.rs src-gpui/src/frontend/pages/history/axes.rs src-gpui/src/frontend/pages/history/lanes/curves.rs
+      - name: Test view logic
+        if: matrix.suite == 'logic'
+        working-directory: case1122
+        run: cargo test --locked -p argus-view-logic --lib -- taskbar_layout:: history_series::
+      - name: Test native UI and anchor logic
+        if: matrix.suite == 'native'
+        working-directory: case1122
+        run: cargo test --locked -p argus --lib -- tray_anchor:: frontend::pages::history::
