@@ -19,9 +19,7 @@ jobs:
       matrix:
         include:
           - pr: 1142
-            sha: 595bf9c380c28e984ecec7df87a537840f019cd3
-          - pr: 1143
-            sha: 32362c3d7a7fe7364cc19c8b3bacc26c5595e839
+            sha: 7c8c7293131e82cb1671dbecc4b5449c4ba3adde
     defaults:
       run:
         shell: bash
