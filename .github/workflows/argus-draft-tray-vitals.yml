@@ -1,0 +1,71 @@
+name: Argus tray selector and high-scale chart check
+on:
+  push:
+    branches: [ci/argus-draft-tray-vitals]
+permissions:
+  contents: read
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+  ARGUS_LOCALE: en-US
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pr: 1142
+            sha: 595bf9c380c28e984ecec7df87a537840f019cd3
+          - pr: 1143
+            sha: 32362c3d7a7fe7364cc19c8b3bacc26c5595e839
+    defaults:
+      run:
+        shell: bash
+        working-directory: source
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: source/.node-version
+      - name: Test production taskbar selector
+        if: matrix.pr == 1142
+        run: |
+          rustfmt --edition 2024 --config skip_children=true --check src-gpui/src/shell/taskbar.rs
+          cargo test --locked -p argus --lib -- shell::taskbar::
+      - name: Build exact app and capture probe
+        run: |
+          cargo build --locked -p argus --bin argus
+          cargo build --locked -p argus-window-probe --features capture
+      - name: Inspect crowded tray
+        if: matrix.pr == 1142
+        run: |
+          cat > crowded-tray.json <<'STEPS'
+          {"about":"Isolated centered stand-in taskbar. Sweep narrow tray gaps and restore its normal length.","window":[1000,720],"steps":[{"control":{"page":"components","taskbarLength":900,"taskbarMonitor":{"enabled":true,"place":"tray","style":"labels","metrics":["cpu"]}},"wait":1600},{"inspect":"layout","label":"wide","expect":{"monitors.taskbarReach.side":"tray"}},{"captureWindow":{"name":"wide","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":420},"wait":1000},{"inspect":"layout","label":"length-420"},{"captureWindow":{"name":"length-420","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":400},"wait":1000},{"inspect":"layout","label":"length-400"},{"captureWindow":{"name":"length-400","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":380},"wait":1000},{"inspect":"layout","label":"length-380"},{"captureWindow":{"name":"length-380","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":360},"wait":1000},{"inspect":"layout","label":"length-360"},{"captureWindow":{"name":"length-360","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":340},"wait":1000},{"inspect":"layout","label":"length-340"},{"captureWindow":{"name":"length-340","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":320},"wait":1000},{"inspect":"layout","label":"length-320"},{"captureWindow":{"name":"length-320","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":305},"wait":1000},{"inspect":"layout","label":"length-305"},{"captureWindow":{"name":"length-305","class":"ArgusTestTaskbar"}},{"control":{"taskbarLength":900},"wait":1000},{"inspect":"layout","label":"restored","expect":{"monitors.taskbarReach.side":"tray"}},{"captureWindow":{"name":"restored","class":"ArgusTestTaskbar"}},{"control":{"taskbarMonitor":{"enabled":false}}}]}
+          STEPS
+          node scripts/ui-shots.mjs crowded-tray crowded-tray.json --probe target/debug/argus-window-probe.exe
+      - name: Inspect repeated chart layout at simulated 175% zoom
+        if: matrix.pr == 1143
+        run: |
+          cat > chart-fractional.json <<'STEPS'
+          {"about":"Simulated 175% content zoom: keep the vitals active through subsequent layout scopes, resizing, and sample changes; capture the restored layout each time.","window":[1600,1054],"steps":[{"control":{"page":"processes","navPosition":"side","navExpanded":false,"details":"closed","uiMotion":"off","motion":"off","preference":{"vitalsMode":"show","vitalsHeight":128},"contentZoom":1.75,"pointerOutside":true},"wait":500},{"inspect":"layout","label":"initial","expect":{"vitals.targetVisible":true,"vitals.settled":true},"capture":"initial"},{"control":{"navPosition":"top","nativeResize":[1400,900],"sample":{"at":-1000,"set":{"/system/cpu":17}}},"wait":180},{"control":{"sample":{"at":0,"set":{}}},"wait":180},{"inspect":"layout","label":"changed-0","capture":"changed-0","expect":{"vitals.targetVisible":true}},{"control":{"navPosition":"side","nativeResize":[1600,1054],"pointerOutside":true},"wait":500},{"inspect":"layout","label":"restored-0","expect":{"vitals.targetVisible":true,"vitals.settled":true},"expectSame":{"vitals.target":"initial","vitals.activeCharts":"initial"},"capture":"restored-0"},{"control":{"navPosition":"top","nativeResize":[1400,900],"sample":{"at":-1000,"set":{"/system/cpu":28}}},"wait":180},{"control":{"sample":{"at":0,"set":{}}},"wait":180},{"inspect":"layout","label":"changed-1","capture":"changed-1","expect":{"vitals.targetVisible":true}},{"control":{"navPosition":"side","nativeResize":[1600,1054],"pointerOutside":true},"wait":500},{"inspect":"layout","label":"restored-1","expect":{"vitals.targetVisible":true,"vitals.settled":true},"expectSame":{"vitals.target":"initial","vitals.activeCharts":"initial"},"capture":"restored-1"},{"control":{"navPosition":"top","nativeResize":[1400,900],"sample":{"at":-1000,"set":{"/system/cpu":39}}},"wait":180},{"control":{"sample":{"at":0,"set":{}}},"wait":180},{"inspect":"layout","label":"changed-2","capture":"changed-2","expect":{"vitals.targetVisible":true}},{"control":{"navPosition":"side","nativeResize":[1600,1054],"pointerOutside":true},"wait":500},{"inspect":"layout","label":"restored-2","expect":{"vitals.targetVisible":true,"vitals.settled":true},"expectSame":{"vitals.target":"initial","vitals.activeCharts":"initial"},"capture":"restored-2"}]}
+          STEPS
+          node scripts/ui-shots.mjs chart-fractional chart-fractional.json --probe target/debug/argus-window-probe.exe
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: argus-draft-${{ matrix.pr }}-focused-evidence
+          path: |
+            source/target/native-validation/**/*.png
+            source/target/native-validation/**/results.json
+            source/target/native-validation/**/findings.json
+          if-no-files-found: warn
+          retention-days: 30
