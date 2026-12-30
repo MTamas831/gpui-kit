@@ -1,0 +1,58 @@
+name: Argus draft preflight
+on:
+  push:
+    branches: [ci/argus-draft-preflight]
+permissions:
+  contents: read
+env:
+  ARGUS_LOCALE: en-US
+jobs:
+  lint:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: 862d220be98a6d5e58ea0820dd3245501b9e489c
+          fetch-depth: 2
+          persist-credentials: false
+          path: case1141
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: c0dc7f3d0b0d35272d20d980e4c443987d157257
+          fetch-depth: 2
+          persist-credentials: false
+          path: case1142
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: MTamas831/Argus
+          ref: 32362c3d7a7fe7364cc19c8b3bacc26c5595e839
+          fetch-depth: 2
+          persist-credentials: false
+          path: case1143
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: case1141/.node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115
+        with:
+          version: 12.30.1
+      - name: Check draft commit messages
+        run: |
+          for case in case1141 case1142 case1143; do
+            (
+              cd "$case"
+              node scripts/release.mjs lint HEAD~1..HEAD
+              node scripts/release.mjs lint --message "$(git log -1 --format=%s)"
+            )
+          done
+      - name: Check the guides changed by drafts
+        working-directory: case1141
+        run: |
+          pnpm install --frozen-lockfile
+          cp ../case1142/docs/guide/resident-mode.md docs/guide/resident-mode.md
+          node scripts/docs-lint.mjs docs/guide/hardware-data.md docs/guide/resident-mode.md
